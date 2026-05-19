@@ -1,0 +1,197 @@
+<?php
+require_once("database.php");
+
+// -------------------------------
+// Helper: sanitize output
+// -------------------------------
+function clean($value) {
+    return htmlspecialchars(trim($value), ENT_QUOTES, 'UTF-8');
+}
+
+$booking = null;
+$passengers = [];
+$error = "";
+
+// -------------------------------
+// Handle form submission
+// -------------------------------
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    $purchase_number = isset($_POST['purchase_number']) ? trim($_POST['purchase_number']) : '';
+
+    if ($purchase_number === '') {
+        $error = "Please enter a purchase number.";
+    } else {
+        // Fetch booking + flight details
+        $stmt = $mysqli->prepare("
+            SELECT b.*, 
+                   f1.route AS outbound_route, f1.flight_date AS outbound_date, f1.departure_time AS outbound_time,
+                   f2.route AS return_route,   f2.flight_date AS return_date,   f2.departure_time AS return_time
+            FROM bookings b
+            JOIN flights f1 ON b.flight_id = f1.id
+            JOIN flights f2 ON b.return_flight_id = f2.id
+            WHERE b.purchase_number = ?
+        ");
+        $stmt->bind_param("s", $purchase_number);
+        $stmt->execute();
+        $result = $stmt->get_result();
+        $booking = $result->fetch_assoc();
+
+        if (!$booking) {
+            $error = "No booking found for that purchase number.";
+        } else {
+            // Fetch passengers
+            $stmt = $mysqli->prepare("
+                SELECT DISTINCT first_name, last_name
+                FROM passengers
+                WHERE purchase_number = ?
+                ORDER BY last_name, first_name
+            ");
+            $stmt->bind_param("s", $purchase_number);
+            $stmt->execute();
+            $passengers = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
+        }
+    }
+}
+?>
+<html>
+<head>
+    <title>View Booking</title>
+    <link rel="stylesheet" href="css/style.css">
+    <style>
+        .container {
+            max-width: 900px;
+            margin: 30px auto;
+            padding: 20px;
+            background: #ffffff;
+            border-radius: 6px;
+            box-shadow: 0 0 10px rgba(0,0,0,0.08);
+        }
+        .form-card {
+            margin-bottom: 25px;
+            padding: 15px;
+            background: #f7f7f7;
+            border-radius: 4px;
+        }
+        .error {
+            color: #b00020;
+            margin-top: 10px;
+            font-weight: bold;
+        }
+        .section-title {
+            margin-top: 25px;
+            margin-bottom: 10px;
+            border-bottom: 1px solid #ddd;
+            padding-bottom: 5px;
+        }
+        table {
+            border-collapse: collapse;
+            width: 100%;
+            margin-top: 10px;
+        }
+        table th, table td {
+            border: 1px solid #ddd;
+            padding: 8px 10px;
+            text-align: left;
+        }
+        table th {
+            background: #f0f0f0;
+        }
+        .meta {
+            color: #555;
+            font-size: 0.95em;
+        }
+        .btn {
+            display: inline-block;
+            padding: 8px 14px;
+            background: #0077cc;
+            color: #fff;
+            text-decoration: none;
+            border-radius: 4px;
+            border: none;
+            cursor: pointer;
+            font-size: 0.95em;
+        }
+        .btn-secondary {
+            background: #555;
+        }
+        .btn:disabled {
+            background: #aaa;
+            cursor: default;
+        }
+        .actions {
+            margin-top: 20px;
+        }
+        input[type="text"] {
+            padding: 6px;
+            width: 250px;
+        }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h2>View Booking</h2>
+    <p class="meta">All flights depart from <b>Colorado Springs (COS)</b>.</p>
+
+    <div class="form-card">
+        <form action="viewbooking.php" method="POST">
+            <label for="purchase_number"><b>Enter Purchase Number:</b></label><br>
+            <input type="text" id="purchase_number" name="purchase_number"
+                   value="<?php echo isset($purchase_number) ? clean($purchase_number) : ''; ?>"
+                   required>
+            <br><br>
+            <button type="submit" class="btn">Find Booking</button>
+            <a href="index.php" class="btn btn-secondary">Home</a>
+        </form>
+
+        <?php if ($error): ?>
+            <p class="error"><?php echo clean($error); ?></p>
+        <?php endif; ?>
+    </div>
+
+    <?php if ($booking && !$error): ?>
+        <h3 class="section-title">Booking Summary</h3>
+        <p><b>Purchase Number:</b> <?php echo clean($booking['purchase_number']); ?></p>
+        <p><b>Seats Booked:</b> <?php echo (int) $booking['seats_booked']; ?></p>
+
+        <h3 class="section-title">Outbound Flight</h3>
+        <p><b>Origin:</b> Colorado Springs (COS)</p>
+        <p><b>Route:</b> <?php echo clean($booking['outbound_route']); ?></p>
+        <p><b>Date:</b> <?php echo clean($booking['outbound_date']); ?></p>
+        <p><b>Departure Time:</b> <?php echo clean($booking['outbound_time']); ?></p>
+
+        <h3 class="section-title">Return Flight</h3>
+        <p><b>Origin:</b> <?php echo clean($booking['return_route']); ?></p>
+        <p><b>Destination:</b> Colorado Springs (COS)</p>
+        <p><b>Date:</b> <?php echo clean($booking['return_date']); ?></p>
+        <p><b>Departure Time:</b> <?php echo clean($booking['return_time']); ?></p>
+
+        <h3 class="section-title">Passenger Manifest</h3>
+        <?php if (count($passengers) > 0): ?>
+            <table>
+                <tr>
+                    <th>First Name</th>
+                    <th>Last Name</th>
+                </tr>
+                <?php foreach ($passengers as $p): ?>
+                    <tr>
+                        <td><?php echo clean($p['first_name']); ?></td>
+                        <td><?php echo clean($p['last_name']); ?></td>
+                    </tr>
+                <?php endforeach; ?>
+            </table>
+        <?php else: ?>
+            <p>No passengers found for this booking.</p>
+        <?php endif; ?>
+
+        <div class="actions">
+            <!-- Future: cancel booking link could go here -->
+            <!-- <a href="cancelbooking.php?pn=<?php echo urlencode($booking['purchase_number']); ?>" class="btn btn-secondary">Cancel Booking</a> -->
+            <button class="btn btn-secondary" onclick="window.print();">Print Receipt</button>
+        </div>
+    <?php endif; ?>
+</div>
+
+</body>
+</html>
+
