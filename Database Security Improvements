@@ -1,0 +1,31 @@
+<?php
+
+// Enable MySQLi exception handling for better error reporting
+mysqli_report(MYSQLI_REPORT_ERROR | MYSQLI_REPORT_STRICT);
+
+// Database configuration
+$host = getenv("DB_HOST") ?: "localhost";
+$user = getenv("DB_USER") ?: "fotinfo_2603BlueUser";
+$password = getenv("DB_PASS") ?: "d00edjuhme";
+$database = getenv("DB_NAME") ?: "fotinfo_2603Blue";
+
+try {
+
+    // Create secure database connection
+    $mysqli = new mysqli($host, $user, $password, $database);
+
+    // Set proper character encoding
+    $mysqli->set_charset("utf8mb4");
+
+} catch (mysqli_sql_exception $e) {
+
+    // Log actual error privately on the server
+    error_log("Database connection error: " . $e->getMessage());
+
+    // Prevent sensitive database information from displaying to users
+    http_response_code(500);
+
+    die("Unable to connect to the database. Please try again later.");
+}
+
+?>
